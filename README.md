@@ -1,4 +1,4 @@
-# ARM-Edge: Intelligent On-Device vs Cloud AI Runtime Orchestration
+# ARMedge — Adaptive AI inference orchestration for ARM/Snapdragon edge devices
 
 ARM-Edge is an edge-to-cloud AI runtime orchestration engine designed to optimize model dispatching between local on-device models (Ollama / Phi-3) and cloud AI providers (Google Gemini) based on live hardware telemetry, network quality, privacy constraints, and prompt complexity.
 
@@ -90,61 +90,22 @@ The `ScoringEngine` evaluates 11 parameters deterministically:
 
 ---
 
-## 7. Benchmarking & Demo Scenarios
+## 7. Production Deployment (Docker & Nginx)
 
-### Benchmark Mode (`POST /api/v1/benchmark`)
-Runs the same prompt through both execution paths side-by-side, recording actual measured latencies and metrics:
-- Latency (ms)
-- Network rtt (ms)
-- Battery state
-- Execution type (`Local` vs `Cloud`)
-- Cost (`On-Device` vs `Cloud API`)
-
-### Scenario Simulation Mode (`POST /api/v1/demo/simulate`)
-Simulates 6 controlled demonstration conditions without altering live hardware:
-1. **Scenario 1**: Simple prompt + good resources
-2. **Scenario 2**: Complex coding prompt
-3. **Scenario 3**: Poor network (350ms latency)
-4. **Scenario 4**: Offline mode
-5. **Scenario 5**: Low battery condition (<20%)
-6. **Scenario 6**: High RAM utilization (>85%)
-
-*All simulated scenario data is prominently tagged with `[DEMO / SIMULATION MODE]`.*
-
----
-
-## 8. Known Limitations
-
-1. **Hardware Temperature**: `psutil.sensors_temperatures()` is unsupported on Windows desktop platforms without vendor WMI drivers. The dashboard safely displays `N/A`.
-2. **Energy Measurement**: Precise milliwatt battery consumption is hardware-restricted on desktop AC power. The system reports `Energy measurement: Not available on this device` per specification.
-
----
-
-## 9. Quickstart & Startup Commands
-
-### Prerequisites
-- Python 3.10+
-- Node.js 18+
-- (Optional) Ollama with `phi3` model installed: `ollama pull phi3`
-- (Optional) Gemini API Key set in `backend/.env`: `GEMINI_API_KEY=your_key_here`
-
-### Backend Startup Command
 ```bash
-cd backend
-python app.py
-```
-*(Runs on `http://localhost:8000`)*
+# 1. Set runtime secrets
+export GEMINI_API_KEY="your_gemini_api_key_here"
 
-### Frontend Startup Command
-```bash
-cd frontend
-npm run dev
+# 2. Build and run services
+docker compose up --build -d
+
+# 3. Health check
+curl http://localhost/api/v1/health
 ```
-*(Runs on `http://localhost:5173`)*
 
 ---
 
-## 10. Automated Testing
+## 8. Automated Testing
 
 ```bash
 cd backend
