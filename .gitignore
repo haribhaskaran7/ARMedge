@@ -1,0 +1,31 @@
+# Environment & secrets — NEVER commit these
+.env
+*.env
+!.env.example
+
+# Node dependencies & build artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+dist-ssr/
+**/dist-ssr/
+
+# Python caches & artifacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pyo
+*.pyc
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo

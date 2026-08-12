@@ -1,0 +1,153 @@
+/* ==========================================================================
+   Polyglot-Edge: Next-Gen Developer Studio & Light-Glow UI Architecture
+   ========================================================================== */
+
+:root {
+  /* Dark Glass Theme Palette */
+  --pe-color-bg: #0B0E14;
+  --pe-color-surface: #121620;
+  --pe-color-panel: rgba(22, 28, 40, 0.75);
+  --pe-color-card: rgba(26, 33, 48, 0.6);
+  --pe-color-border: rgba(255, 255, 255, 0.08);
+  --pe-color-border-subtle: rgba(255, 255, 255, 0.04);
+  --pe-color-border-glow: rgba(0, 242, 254, 0.3);
+
+  /* Primary Interactive Accents & Glowing Lights */
+  --pe-color-primary: #00F2FE;
+  --pe-color-primary-end: #4FACFE;
+  --pe-color-accent: #6366F1;
+  --pe-color-accent-hover: #818CF8;
+  --pe-color-accent-light: rgba(99, 102, 241, 0.15);
+  --pe-glow-cyan: rgba(0, 242, 254, 0.25);
+  --pe-glow-indigo: rgba(99, 102, 241, 0.25);
+  --pe-glow-emerald: rgba(16, 185, 129, 0.25);
+  --pe-glow-purple: rgba(168, 85, 247, 0.25);
+
+  /* Typography Hierarchy */
+  --pe-color-text-hi: #F8FAFC;
+  --pe-color-text-mid: #94A3B8;
+  --pe-color-text-lo: #64748B;
+
+  /* Status Colors */
+  --pe-color-success: #10B981;
+  --pe-color-success-light: rgba(16, 185, 129, 0.15);
+  --pe-color-warning: #F59E0B;
+  --pe-color-warning-light: rgba(245, 158, 11, 0.15);
+  --pe-color-error: #EF4444;
+  --pe-color-error-light: rgba(239, 68, 68, 0.15);
+
+  /* Fonts */
+  --pe-font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --pe-font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+  /* Legacy Compat Var mapping for existing components */
+  --pe2-bg: var(--pe-color-bg);
+  --pe2-surface: var(--pe-color-surface);
+  --pe2-panel: var(--pe-color-panel);
+  --pe2-border: var(--pe-color-border);
+  --pe2-border-lo: var(--pe-color-border-subtle);
+  --pe2-primary: var(--pe-color-primary);
+  --pe2-primary-light: var(--pe-glow-cyan);
+  --pe2-text-hi: var(--pe-color-text-hi);
+  --pe2-text-mid: var(--pe-color-text-mid);
+  --pe2-text-lo: var(--pe-color-text-lo);
+  --pe2-track: rgba(255, 255, 255, 0.06);
+}
+
+/* Light Theme Overrides */
+body.light-theme {
+  --pe-color-bg: #F8FAFC;
+  --pe-color-surface: #FFFFFF;
+  --pe-color-panel: rgba(255, 255, 255, 0.85);
+  --pe-color-card: #FFFFFF;
+  --pe-color-border: rgba(0, 0, 0, 0.08);
+  --pe-color-border-subtle: rgba(0, 0, 0, 0.04);
+  --pe-color-text-hi: #0F172A;
+  --pe-color-text-mid: #475569;
+  --pe-color-text-lo: #94A3B8;
+  --pe2-bg: #F8FAFC;
+  --pe2-surface: #FFFFFF;
+  --pe2-panel: #FFFFFF;
+  --pe2-border: rgba(0, 0, 0, 0.08);
+  --pe2-text-hi: #0F172A;
+  --pe2-text-mid: #475569;
+  --pe2-text-lo: #94A3B8;
+  --pe2-track: rgba(0, 0, 0, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background-color: var(--pe-color-bg);
+  color: var(--pe-color-text-hi);
+  font-family: var(--pe-font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+/* Custom Telemetry Scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 242, 254, 0.4);
+}
+
+/* Glassmorphism & Light Beam Keyframes */
+@keyframes pe-float-subtle {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes pe-pulse-subtle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes light-beam-rotate {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes light-glow-pulse {
+  0%, 100% {
+    opacity: 0.4;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes light-border-scan {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes pe-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

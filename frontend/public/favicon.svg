@@ -1,0 +1,14 @@
+<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Polyglot-Edge Geometric "P" Logo -->
+  <!-- Outer P Routing Curve -->
+  <path d="M8 6H20C23.3137 6 26 8.68629 26 12C26 15.3137 23.3137 18 20 18H14V26" 
+        stroke="#4F7CAC" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Local Node (Top Left Entry) -->
+  <circle cx="8" cy="6" r="2.2" fill="#4F7CAC"/>
+  <!-- Cloud Node (Top Right Loop) -->
+  <circle cx="20" cy="12" r="2.2" fill="#4F7CAC"/>
+  <!-- Router Node (Middle Junction) -->
+  <circle cx="14" cy="18" r="2.2" fill="#4F7CAC"/>
+  <!-- Edge Execution Node (Bottom Output) -->
+  <circle cx="14" cy="26" r="2.2" fill="#3FA77A"/>
+</svg>
