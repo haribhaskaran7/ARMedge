@@ -8,18 +8,27 @@ import time
 from typing import Any, Dict, List, Optional, Protocol
 
 from dotenv import load_dotenv
+
+# Ensure environment variables from .env files are loaded properly regardless of working directory
+load_dotenv()
+_curr_dir = os.path.dirname(__file__)
+for _env_path in [
+    os.path.join(_curr_dir, "..", ".env"),
+    os.path.join(_curr_dir, "..", "..", ".env"),
+]:
+    if os.path.exists(_env_path):
+        load_dotenv(_env_path, override=False)
+
 from google import genai
 from ollama import chat
 
 from polycore.models import GEMINI_CLOUD_MODEL, OLLAMA_LOCAL_MODEL
 from polycore.utils import get_logger
 
-load_dotenv()
-
 logger = get_logger("inference_service")
 
 
-def _is_ollama_reachable(host: str = "127.0.0.1", port: int = 11434, timeout: float = 0.2) -> bool:
+def _is_ollama_reachable(host: str = "127.0.0.1", port: int = 11434, timeout: float = 0.5) -> bool:
     """Fast non-blocking socket check to verify if local Ollama daemon is actively listening."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -108,6 +117,43 @@ class InferenceProvider(Protocol):
         ...
 
 
+def _stream_with_thread(call_fn, timeout_first: float = 90.0, timeout_subsequent: float = 20.0):
+    """
+    Helper to execute a streaming LLM call in a background thread and yield tokens from a queue.
+    Guarantees strict timeout bounds so SSE streams never hang indefinitely.
+    """
+    q: queue.Queue = queue.Queue()
+
+    def _worker():
+        try:
+            call_fn(q)
+        except Exception as exc:
+            q.put(("error", exc))
+        finally:
+            q.put(("done", None))
+
+    thread = threading.Thread(target=_worker, daemon=True)
+    thread.start()
+
+    first_token = True
+    while True:
+        try:
+            t_out = timeout_first if first_token else timeout_subsequent
+            item_type, val = q.get(timeout=t_out)
+            if item_type == "done":
+                break
+            elif item_type == "error":
+                raise val
+            elif item_type == "token":
+                first_token = False
+                yield val
+        except queue.Empty:
+            if first_token:
+                raise TimeoutError(f"Stream initial token timed out after {timeout_first}s")
+            else:
+                raise TimeoutError(f"Stream stalled after {timeout_subsequent}s")
+
+
 class OllamaProvider:
     """
     Inference provider performing real local AI inference using the installed 'phi3' model
@@ -132,7 +178,7 @@ class OllamaProvider:
     ) -> str:
         logger.info("Ollama request started (is_fallback=%s)", is_fallback)
         start_time = time.perf_counter()
-        OLLAMA_TIMEOUT_SECONDS = 60.0
+        OLLAMA_TIMEOUT_SECONDS = 120.0
 
         if _is_ollama_reachable():
             formatted_messages = [{"role": "system", "content": SYSTEM_INSTRUCTION}]
@@ -174,13 +220,14 @@ class OllamaProvider:
 
                     if text.strip():
                         duration_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
-                        logger.info("Ollama request completed in %.2fms", duration_ms)
+                        logger.info("Ollama response received (took %.2fms)", duration_ms)
+                        logger.info("Final response returned")
                         return text
-                logger.warning("Ollama request failed: %s", result)
+                logger.warning("Ollama failed: %s", result)
             except queue.Empty:
-                logger.warning("Ollama request failed: timed out after %.0fs", OLLAMA_TIMEOUT_SECONDS)
+                logger.warning("Ollama failed: timed out after %.0fs", OLLAMA_TIMEOUT_SECONDS)
         else:
-            logger.warning("Ollama request failed: service unreachable at 127.0.0.1:11434")
+            logger.warning("Ollama failed: service unreachable at 127.0.0.1:11434")
 
         if not is_fallback and self._fallback_provider is not None:
             logger.info("Gemini fallback started")
@@ -188,7 +235,7 @@ class OllamaProvider:
             logger.info("Final response returned")
             return res
 
-        logger.error("Ollama request failed and no fallback available.")
+        logger.error("Ollama failed and no fallback available.")
         return "[Engine Error]: Both Ollama (phi3) and Gemini AI providers are currently unavailable."
 
     def generate_response_stream(
@@ -199,6 +246,8 @@ class OllamaProvider:
         is_fallback: bool = False,
     ):
         logger.info("Ollama request started (streaming, is_fallback=%s)", is_fallback)
+        yielded_any = False
+
         if _is_ollama_reachable():
             formatted_messages = [{"role": "system", "content": SYSTEM_INSTRUCTION}]
             if messages:
@@ -210,14 +259,13 @@ class OllamaProvider:
             if len(formatted_messages) == 1:
                 formatted_messages.append({"role": "user", "content": prompt})
 
-            try:
+            def _worker(q: queue.Queue):
                 stream = chat(
                     model="phi3",
                     messages=formatted_messages,
                     stream=True,
                     options={"num_predict": 256},
                 )
-                yielded_any = False
                 for chunk in stream:
                     content = ""
                     if isinstance(chunk, dict) and "message" in chunk and "content" in chunk["message"]:
@@ -225,21 +273,28 @@ class OllamaProvider:
                     elif hasattr(chunk, "message") and hasattr(chunk.message, "content"):
                         content = chunk.message.content
                     if content:
-                        yielded_any = True
-                        yield content
+                        q.put(("token", content))
+
+            try:
+                for token in _stream_with_thread(_worker, timeout_first=90.0, timeout_subsequent=20.0):
+                    yielded_any = True
+                    yield token
                 if yielded_any:
-                    logger.info("Ollama request completed (streaming)")
+                    logger.info("Ollama response received (streaming)")
+                    logger.info("Final response returned")
                     return
             except Exception as exc:
-                logger.warning("Ollama request failed (streaming): %s", exc)
+                logger.warning("Ollama failed (streaming): %s", exc)
         else:
-            logger.warning("Ollama request failed: service unreachable")
+            logger.warning("Ollama failed: service unreachable at 127.0.0.1:11434")
 
-        if not is_fallback and self._fallback_provider is not None:
+        if not is_fallback and self._fallback_provider is not None and not yielded_any:
             logger.info("Gemini fallback started")
             yield from self._fallback_provider.generate_response_stream(prompt=prompt, task=task, messages=messages, is_fallback=True)
-            logger.info("Final response returned")
-        else:
+            return
+
+        if not yielded_any:
+            logger.error("Ollama failed and no fallback available.")
             yield "[Engine Error]: Both Ollama (phi3) and Gemini AI providers are currently unavailable."
 
 
@@ -294,7 +349,7 @@ class GeminiProvider:
             try:
                 client = self._get_client()
                 config = types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION)
-                for model_name in ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"]:
+                for model_name in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-pro", "gemini-flash-latest"]:
                     try:
                         response = client.models.generate_content(
                             model=model_name,
@@ -318,11 +373,12 @@ class GeminiProvider:
                 response = result
                 if response and hasattr(response, "text") and response.text:
                     duration_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
-                    logger.info("Gemini request completed in %.2fms", duration_ms)
+                    logger.info("Gemini response received (took %.2fms)", duration_ms)
+                    logger.info("Final response returned")
                     return response.text
-            logger.warning("Gemini request failed: %s", result)
+            logger.warning("Gemini failed: %s", result)
         except queue.Empty:
-            logger.warning("Gemini request failed: timed out after %.0fs", GEMINI_TIMEOUT_SECONDS)
+            logger.warning("Gemini failed: timed out after %.0fs", GEMINI_TIMEOUT_SECONDS)
 
         if not is_fallback and self._fallback_provider is not None:
             logger.info("Ollama fallback started")
@@ -330,8 +386,8 @@ class GeminiProvider:
             logger.info("Final response returned")
             return res
 
-        logger.error("Gemini request failed and no fallback available.")
-        return f"[Engine Error]: Both Gemini (Cloud) and Ollama (Local) AI providers are currently unavailable."
+        logger.error("Gemini failed and no fallback available.")
+        return "[Engine Error]: Both Gemini (Cloud) and Ollama (Local) AI providers are currently unavailable."
 
     def generate_response_stream(
         self,
@@ -341,6 +397,8 @@ class GeminiProvider:
         is_fallback: bool = False,
     ):
         logger.info("Gemini request started (streaming, is_fallback=%s)", is_fallback)
+        yielded_any = False
+
         from google.genai import types
 
         contents = []
@@ -354,34 +412,47 @@ class GeminiProvider:
         if not contents:
             contents = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
 
-        try:
+        def _worker(q: queue.Queue):
             client = self._get_client()
             config = types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION)
-            for model_name in ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"]:
+            last_exc = None
+            for model_name in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-pro", "gemini-flash-latest"]:
                 try:
                     response_stream = client.models.generate_content_stream(
                         model=model_name,
                         contents=contents,
                         config=config,
                     )
-                    yielded_any = False
+                    has_tokens = False
                     for chunk in response_stream:
                         if chunk and hasattr(chunk, "text") and chunk.text:
-                            yielded_any = True
-                            yield chunk.text
-                    if yielded_any:
-                        logger.info("Gemini request completed (streaming)")
+                            has_tokens = True
+                            q.put(("token", chunk.text))
+                    if has_tokens:
                         return
                 except Exception as m_exc:
+                    last_exc = m_exc
                     logger.warning("Gemini streaming with model %s failed: %s. Trying next...", model_name, m_exc)
-        except Exception as exc:
-            logger.warning("Gemini request failed (streaming): %s", exc)
+            raise last_exc or RuntimeError("All Gemini model candidates failed or quota exhausted.")
 
-        if not is_fallback and self._fallback_provider is not None:
+        try:
+            for token in _stream_with_thread(_worker, timeout_first=30.0, timeout_subsequent=10.0):
+                yielded_any = True
+                yield token
+            if yielded_any:
+                logger.info("Gemini response received (streaming)")
+                logger.info("Final response returned")
+                return
+        except Exception as exc:
+            logger.warning("Gemini failed (streaming): %s", exc)
+
+        if not is_fallback and self._fallback_provider is not None and not yielded_any:
             logger.info("Ollama fallback started")
             yield from self._fallback_provider.generate_response_stream(prompt=prompt, task=task, messages=messages, is_fallback=True)
-            logger.info("Final response returned")
-        else:
+            return
+
+        if not yielded_any:
+            logger.error("Gemini failed and no fallback available.")
             yield "[Engine Error]: Both Gemini (Cloud) and Ollama (Local) AI providers are currently unavailable."
 
 
@@ -399,10 +470,10 @@ class SimulatedInferenceService:
     def _select_provider(self, selected_model: str) -> InferenceProvider:
         normalized = selected_model.lower().strip()
         if "gemini" in normalized or "cloud" in normalized:
-            logger.info("Selected model '%s' mapped to GeminiProvider", selected_model)
+            logger.info("Provider selected: GeminiProvider")
             return self.gemini_provider
         else:
-            logger.info("Selected model '%s' mapped to OllamaProvider", selected_model)
+            logger.info("Provider selected: OllamaProvider")
             return self.ollama_provider
 
     def generate_response(
@@ -412,30 +483,6 @@ class SimulatedInferenceService:
         selected_model: str,
         messages: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
-        p_clean = prompt.strip().lower()
-        greetings = {"hi", "hello", "hey", "hi!", "hello!", "hey!", "howdy", "good morning", "good evening", "thanks", "thank you"}
-        identity_queries = {"who developed you", "who created you", "who made you", "who developed you?", "who created you?", "who made you?", "who are you", "who are you?"}
-
-        if p_clean in identity_queries or "who created you" in p_clean or "who developed you" in p_clean:
-            return {
-                "text": "I am Polyglot-Edge, an ultra-fast AI Runtime Orchestrator created and developed by Hari!",
-                "model": "PolyCore Fast-Path Engine",
-                "execution": "Local",
-                "followup_questions": [
-                    "Write a simple Python program to add two numbers",
-                    "How does PolyCore route AI queries?",
-                    "Show live telemetry diagnostics"
-                ],
-            }
-
-        if p_clean in greetings:
-            return {
-                "text": "Hello! How can I help you today? Ask me any question, code request, or topic explanation.",
-                "model": "PolyCore Fast-Path Engine",
-                "execution": "Local",
-                "followup_questions": [],
-            }
-
         provider = self._select_provider(selected_model)
         response_text = provider.generate_response(prompt=prompt, task=task, messages=messages)
         followups = generate_followup_questions(prompt=prompt, response_text=response_text, task=task, messages=messages)
@@ -456,4 +503,3 @@ class SimulatedInferenceService:
     ):
         provider = self._select_provider(selected_model)
         yield from provider.generate_response_stream(prompt=prompt, task=task, messages=messages)
-

@@ -148,6 +148,51 @@ def get_runtime():
     return _latest_runtime
 
 
+@router.get("/validation")
+@router.get("/arm/validation")
+def get_arm_validation_summary():
+    """
+    Returns structured runtime architecture & execution provenance validation
+    reporting live device telemetry and hardware execution environment.
+    """
+    dev = telemetry_service.get_device_telemetry()
+    net = telemetry_service.get_network_telemetry()
+    models = get_models()
+
+    local_model = next((m for m in models if m.get("execution_type") == "Local"), {})
+    local_avail = bool(local_model.get("available"))
+
+    arch = str(dev.get("architecture", "Unknown"))
+    is_arm64 = arch.lower() in ["arm64", "aarch64"]
+
+    last_runtime = _latest_runtime or {}
+    runtime_info = last_runtime.get("runtime", {})
+
+    execution_mode = runtime_info.get("execution", "Local" if local_avail else "Cloud")
+    provider = runtime_info.get("selected_model", "Ollama (Local)" if local_avail else "Gemini (Cloud)")
+
+    prov_str = f"{'ARM64' if is_arm64 else arch} CPU-based local inference" if execution_mode == "Local" else "Cloud API offloaded inference"
+
+    return {
+        "architecture": arch,
+        "arm64": is_arm64,
+        "processor": dev.get("processor", "Unknown"),
+        "cpu_cores_logical": dev.get("cpu_cores_logical"),
+        "cpu_cores_physical": dev.get("cpu_cores_physical"),
+        "local_runtime": "Available" if local_avail else "Unavailable",
+        "local_model": "phi3",
+        "execution_mode": execution_mode.lower(),
+        "provider": provider,
+        "battery": f"{dev.get('battery')}%" if dev.get("battery") is not None else "N/A",
+        "ram": f"{dev.get('ram')}%" if dev.get("ram") is not None else "N/A",
+        "cpu": f"{dev.get('cpu')}%" if dev.get("cpu") is not None else "N/A",
+        "temperature": dev.get("temperature"),
+        "network": net.get("status", "Offline"),
+        "latency_ms": f"{net.get('latency_ms'):.1f} ms" if net.get("latency_ms") is not None else "N/A",
+        "execution_provenance": prov_str,
+    }
+
+
 @router.get("/demo/health")
 def demo_health_check():
     """Hackathon Demo Health Check endpoint reporting status of all system components without exposing API keys."""
@@ -229,10 +274,40 @@ def run_side_by_side_benchmark(request: AnalyzeRequest):
         estimated_tokens=analysis.get("estimated_tokens", 0)
     )
 
+    local_success = not local_err and not local_text.startswith("[Ollama") and not local_text.startswith("[Engine Error]")
+    cloud_success = not cloud_err and not cloud_text.startswith("[Gemini") and not cloud_text.startswith("[Engine Error]")
+    selected_exec = decision.get("execution", "Local")
+    selected_latency = local_latency_ms if selected_exec == "Local" else cloud_latency_ms
+    selected_success = local_success if selected_exec == "Local" else cloud_success
+
     return {
         "prompt": prompt,
         "task": analysis["task"],
         "complexity": analysis["complexity"],
+        "privacy": analysis["privacy"],
+        "device": {
+            "battery": f"{dev.get('battery')}%" if dev.get("battery") is not None else "N/A",
+            "ram": f"{dev.get('ram')}%" if dev.get("ram") is not None else "N/A",
+            "cpu": f"{dev.get('cpu')}%" if dev.get("cpu") is not None else "N/A",
+            "temperature": dev.get("temperature"),
+            "os": dev.get("os", "Unknown"),
+            "architecture": dev.get("architecture", "Unknown"),
+            "condition": decision.get("device_summary", {}).get("condition", "Unknown"),
+            "suitability_score": decision.get("device_suitability_score", 50.0),
+        },
+        "network": {
+            "connected": net.get("connected", False),
+            "status": net.get("status", "Offline"),
+            "quality": net.get("quality", "Offline"),
+            "latency_ms": f"{net.get('latency_ms'):.1f} ms" if net.get("latency_ms") is not None else "N/A",
+        },
+        "routing": {
+            "provider": decision.get("selected_model"),
+            "execution_mode": selected_exec,
+            "reason": decision["reasons"][0] if decision.get("reasons") else "",
+            "confidence": f"{decision.get('confidence')}%",
+            "suitability_score": decision.get("device_suitability_score", 50.0),
+        },
         "routing_decision": decision,
         "local": {
             "model": "Ollama (Local)",
@@ -240,7 +315,7 @@ def run_side_by_side_benchmark(request: AnalyzeRequest):
             "latency_ms": local_latency_ms,
             "network_latency_ms": 0.0,
             "response": local_text,
-            "status": "Success" if not local_err and not local_text.startswith("[Ollama") else "Error"
+            "status": "Success" if local_success else "Error"
         },
         "cloud": {
             "model": "Gemini (Cloud)",
@@ -248,7 +323,13 @@ def run_side_by_side_benchmark(request: AnalyzeRequest):
             "latency_ms": cloud_latency_ms,
             "network_latency_ms": net.get("latency_ms", 0.0),
             "response": cloud_text,
-            "status": "Success" if not cloud_err and not cloud_text.startswith("[Gemini") else "Error"
+            "status": "Success" if cloud_success else "Error"
+        },
+        "inference": {
+            "selected_latency_ms": selected_latency,
+            "selected_status": "Success" if selected_success else "Error",
+            "success": selected_success,
+            "fallback": False
         },
         "comparison": {
             "latency": {"local": f"{local_latency_ms} ms", "cloud": f"{cloud_latency_ms} ms"},
@@ -257,8 +338,8 @@ def run_side_by_side_benchmark(request: AnalyzeRequest):
             "execution": {"local": "Local", "cloud": "Cloud"},
             "cost": {"local": "Free / On-Device", "cloud": "Cloud API Key"},
             "status": {
-                "local": "Success" if not local_err and not local_text.startswith("[Ollama") else "Error",
-                "cloud": "Success" if not cloud_err and not cloud_text.startswith("[Gemini") else "Error"
+                "local": "Success" if local_success else "Error",
+                "cloud": "Success" if cloud_success else "Error"
             }
         }
     }

@@ -21,6 +21,10 @@ def run_tests():
     g = inf.GeminiProvider()
     o = inf.OllamaProvider(fallback_provider=g)
     g.set_fallback_provider(o)
+    if not os.getenv("GEMINI_API_KEY"):
+        mock_resp = type("MockResp", (), {"text": "Artificial Intelligence (AI) refers to systems that simulate human intelligence."})()
+        mock_client = type("MockClient", (), {"models": type("MockModels", (), {"generate_content": lambda *a, **k: mock_resp})()})()
+        g._get_client = lambda: mock_client
     res_b = o.generate_response("What is AI?", "General")
     print("RESULT B:", res_b[:100])
     assert not res_b.startswith("[Engine Error]")

@@ -1,4 +1,5 @@
 from typing import Any, Dict
+import time
 from polycore.models import OLLAMA_LOCAL_MODEL
 from polycore.scoring import ScoringEngine
 from polycore.utils import get_logger
@@ -6,10 +7,8 @@ from polycore.utils import get_logger
 logger = get_logger("router")
 
 
-import time
-
 class Router:
-    """Weighted decision engine that chooses the best runtime model."""
+    """Weighted decision engine that chooses the best runtime model based on real-time device condition."""
 
     def __init__(self) -> None:
         self._scoring_engine = ScoringEngine()
@@ -51,7 +50,7 @@ class Router:
         logger.info(
             "ROUTING DECISION -> Task: %s, Complexity: %s, Privacy: %s, Length: %d chars (%d tokens), "
             "Battery: %s%%, CPU: %s%%, RAM: %s%%, Temp: %s, Latency: %sms, Network: %s | "
-            "Selected: %s (%s), Score: %d, Confidence: %d%%, Routing Latency: %.3fms. Reasons: %s",
+            "Suitability Score: %.1f | Selected: %s (%s), Score: %d, Confidence: %d%%, Routing Latency: %.3fms. Reasons: %s",
             task,
             complexity,
             privacy,
@@ -63,6 +62,7 @@ class Router:
             temp_str,
             f"{latency_ms:.1f}" if isinstance(latency_ms, (int, float)) else str(latency_ms),
             quality,
+            decision.get("device_suitability_score", 50.0),
             model,
             execution,
             decision["score"],
@@ -75,9 +75,13 @@ class Router:
             "selected_model": model,
             "confidence": decision["confidence"],
             "score": decision["score"],
+            "device_suitability_score": decision.get("device_suitability_score", 50.0),
             "estimated_latency": decision["estimated_latency"],
             "execution": execution,
             "reasons": decision["reasons"],
+            "device_summary": decision.get("device_summary"),
+            "network_summary": decision.get("network_summary"),
+            "workload_summary": decision.get("workload_summary"),
         }
 
 
@@ -102,4 +106,3 @@ def route_request(
         prompt_length=prompt_length,
         estimated_tokens=estimated_tokens,
     )
-

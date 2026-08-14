@@ -13,17 +13,21 @@ except Exception:
     pass
 
 
-
 def get_device_metrics() -> Dict[str, Any]:
     """
     Reads live hardware diagnostics (battery, charging status, CPU, RAM, available memory,
-    temperature, OS, architecture) fresh on every request without caching.
+    temperature, OS, architecture, processor, CPU cores) fresh on every request without caching.
     """
     t_start = time.perf_counter()
 
-    # 1. OS and Architecture
+    # 1. OS, Architecture, and CPU Hardware Info
     system_os = platform.system()
     arch = platform.machine()
+    processor = platform.processor() or "Unknown Processor"
+
+    cpu_cores_logical = psutil.cpu_count(logical=True) or 1
+    cpu_cores_physical = psutil.cpu_count(logical=False) or cpu_cores_logical
+    is_arm64 = arch.lower() in ["arm64", "aarch64"]
 
     # 2. Live Battery Percentage & Charging Status
     battery_pct: Optional[float] = None
@@ -34,7 +38,6 @@ def get_device_metrics() -> Dict[str, Any]:
             battery_pct = round(float(battery.percent), 1)
             charging_status = "Plugged In" if battery.power_plugged else "Discharging"
         else:
-            # AC-powered desktop or system without battery
             battery_pct = 100.0
             charging_status = "AC Powered"
     except Exception as e:
@@ -51,7 +54,7 @@ def get_device_metrics() -> Dict[str, Any]:
         logger.warning(f"Error reading live CPU percentage: {e}")
         cpu_pct = 0.0
 
-    # 4. Live RAM Usage (Percentage, Used MB, Available MB, Total MB)
+    # 4. Live RAM Usage
     ram_pct = 0.0
     available_ram_mb = 0.0
     total_ram_mb = 0.0
@@ -63,7 +66,7 @@ def get_device_metrics() -> Dict[str, Any]:
     except Exception as e:
         logger.warning(f"Error reading live RAM metrics: {e}")
 
-    # 5. Live CPU Temperature (Returns null if unsupported by OS)
+    # 5. Live CPU Temperature
     temperature: Optional[float] = None
     try:
         if hasattr(psutil, "sensors_temperatures"):
@@ -89,12 +92,15 @@ def get_device_metrics() -> Dict[str, Any]:
         "temperature": temperature,
         "os": system_os,
         "architecture": arch,
+        "processor": processor,
+        "cpu_cores_logical": cpu_cores_logical,
+        "cpu_cores_physical": cpu_cores_physical,
+        "is_arm64": is_arm64,
     }
 
     logger.info(
         f"LIVE DEVICE TELEMETRY -> Battery: {battery_pct}% ({charging_status}), CPU: {cpu_pct}%, RAM: {ram_pct}% "
         f"({available_ram_mb} MB available / {total_ram_mb} MB total), Temp: {temperature if temperature is not None else 'null'}, "
-        f"OS: {system_os} ({arch}), Read Duration: {collection_time_ms}ms"
+        f"OS: {system_os} ({arch}, ARM64={is_arm64}), Cores: {cpu_cores_physical}P/{cpu_cores_logical}L, Read Duration: {collection_time_ms}ms"
     )
     return metrics
-
